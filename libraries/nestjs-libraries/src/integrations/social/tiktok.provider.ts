@@ -16,6 +16,7 @@ import {
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { TikTokDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { createReadStream } from 'fs';
@@ -435,6 +436,70 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
     return {
       maxDurationSeconds: max_video_post_duration_sec,
+    };
+  }
+
+  // TikTok Content Sharing Guidelines: the Post page must be rendered from the
+  // latest creator info (nickname, privacy options, disabled interactions,
+  // max video duration) and must stop the user when the creator cannot post.
+  // Raw fetch on purpose: this.fetch would turn `reached_active_user_cap` into
+  // a Disconnect and drop the channel just because the editor was opened.
+  @DashboardFunction()
+  async creatorInfo(accessToken: string) {
+    const response = await fetch(
+      'https://open.tiktokapis.com/v2/post/publish/creator_info/query/',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
+    const body = await response.text();
+
+    let json: any = {};
+    try {
+      json = JSON.parse(body);
+    } catch {
+      json = {};
+    }
+
+    const code: string = json?.error?.code || '';
+    if (code === 'access_token_invalid') {
+      throw new RefreshToken(
+        'tiktok',
+        body,
+        '{}',
+        'Access token invalid, please re-authenticate your TikTok account'
+      );
+    }
+
+    if (!response.ok || (code && code !== 'ok') || !json?.data) {
+      return {
+        loaded: false,
+        canPost: ![
+          'spam_risk_too_many_posts',
+          'spam_risk_user_banned_from_posting',
+          'reached_active_user_cap',
+        ].includes(code),
+        errorCode: code || `http_${response.status}`,
+      };
+    }
+
+    const data = json.data;
+    return {
+      loaded: true,
+      canPost: true,
+      errorCode: '',
+      nickname: data.creator_nickname || '',
+      username: data.creator_username || '',
+      avatar: data.creator_avatar_url || '',
+      privacyLevelOptions: (data.privacy_level_options || []) as string[],
+      commentDisabled: !!data.comment_disabled,
+      duetDisabled: !!data.duet_disabled,
+      stitchDisabled: !!data.stitch_disabled,
+      maxVideoDurationSec: Number(data.max_video_post_duration_sec) || 0,
     };
   }
 

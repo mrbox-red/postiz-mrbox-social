@@ -1,5 +1,6 @@
 import {
-  IsBoolean, ValidateIf, IsIn, IsString, MaxLength, IsOptional, IsDefined, IsNumber, Min, Max, ValidateNested
+  IsBoolean, ValidateIf, IsIn, IsString, MaxLength, IsOptional, IsDefined, IsNumber, Min, Max, ValidateNested,
+  IsEmpty, Validate, ValidatorConstraint, ValidatorConstraintInterface, ValidationArguments
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { JSONSchema } from 'class-validator-jsonschema';
@@ -58,6 +59,41 @@ export class TikTokLocation {
   address?: string;
 }
 
+const isTrue = (value: any) => value === true || value === 'true';
+
+// TikTok Content Sharing Guidelines (commercial content disclosure): when the
+// disclosure toggle is on, at least one of "Your brand" / "Branded content"
+// must be selected, otherwise the post cannot be published.
+@ValidatorConstraint({ name: 'tiktokDisclosure', async: false })
+export class TikTokDisclosureConstraint implements ValidatorConstraintInterface {
+  validate(_: any, args: ValidationArguments) {
+    const o: any = args.object;
+    if (o.content_posting_method === 'UPLOAD' || !isTrue(o.disclose)) {
+      return true;
+    }
+    return isTrue(o.brand_organic_toggle) || isTrue(o.brand_content_toggle);
+  }
+
+  defaultMessage() {
+    return 'Devi indicare se il contenuto promuove te stesso, una terza parte o entrambi.';
+  }
+}
+
+// TikTok Content Sharing Guidelines: branded content cannot be private.
+@ValidatorConstraint({ name: 'tiktokBrandedPrivacy', async: false })
+export class TikTokBrandedPrivacyConstraint
+  implements ValidatorConstraintInterface
+{
+  validate(value: any, args: ValidationArguments) {
+    const o: any = args.object;
+    return !(isTrue(o.brand_content_toggle) && value === 'SELF_ONLY');
+  }
+
+  defaultMessage() {
+    return 'Un contenuto sponsorizzato non può avere visibilità privata.';
+  }
+}
+
 // TikTok only honors most of these settings on a DIRECT_POST. With
 // content_posting_method=UPLOAD the media lands in the user's TikTok inbox as a
 // draft, and TikTok's inbox/upload endpoints accept nothing but the title /
@@ -77,16 +113,22 @@ export class TikTokDto {
   })
   title: string;
 
-  @IsIn([
-    'PUBLIC_TO_EVERYONE',
-    'MUTUAL_FOLLOW_FRIENDS',
-    'FOLLOWER_OF_CREATOR',
-    'SELF_ONLY',
-  ])
-  @IsString()
+  // No default on purpose: TikTok requires the user to pick the privacy level
+  // manually. UPLOAD ignores it, so it is only required for a DIRECT_POST.
+  @ValidateIf((p) => p.content_posting_method !== 'UPLOAD')
+  @Validate(TikTokBrandedPrivacyConstraint)
+  @IsIn(
+    [
+      'PUBLIC_TO_EVERYONE',
+      'MUTUAL_FOLLOW_FRIENDS',
+      'FOLLOWER_OF_CREATOR',
+      'SELF_ONLY',
+    ],
+    { message: 'Scegli chi può vedere questo post' }
+  )
   @JSONSchema({
     description:
-      'Applied only when content_posting_method=DIRECT_POST. Ignored by TikTok on UPLOAD.',
+      'Required when content_posting_method=DIRECT_POST and must be one of the privacy options of the TikTok account. Ignored by TikTok on UPLOAD.',
   })
   privacy_level:
     | 'PUBLIC_TO_EVERYONE'
@@ -124,12 +166,31 @@ export class TikTokDto {
   })
   autoAddMusic: 'yes' | 'no';
 
+  @Validate(TikTokDisclosureConstraint)
   @IsBoolean()
   @JSONSchema({
     description:
       'Applied only when content_posting_method=DIRECT_POST. Ignored by TikTok on UPLOAD.',
   })
   brand_content_toggle: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  @JSONSchema({
+    description:
+      'Commercial content disclosure toggle. When true, at least one of brand_organic_toggle / brand_content_toggle must be true.',
+  })
+  disclose?: boolean;
+
+  // Set by the post screen from the latest TikTok creator info: a non-empty
+  // value is the reason the post cannot be published (creator cannot post right
+  // now, video longer than the account allows) and blocks the post.
+  @ValidateIf((p) => !!p.creator_check)
+  @IsEmpty({ message: (args) => String(args.value) })
+  @JSONSchema({
+    description: 'Internal, leave empty.',
+  })
+  creator_check?: string;
 
   @IsBoolean()
   @IsOptional()
