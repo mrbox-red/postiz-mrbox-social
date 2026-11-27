@@ -670,45 +670,97 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       playlistId?: string;
       videoId?: string;
       postDbId?: string;
+      processingStartedAt?: number;
+      processingReady?: boolean;
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
-    let probe: { videoId: string } | { uploadedBytes: number };
-    try {
-      probe = await this.probeUploadSession(
-        accessToken,
-        pendingData.uploadUri,
-        pendingData.videoSize
-      );
-    } catch (err) {
-      if (err instanceof RefreshToken || err instanceof BadBody) {
-        throw err;
+    let resolvedVideoId = pendingData.videoId;
+
+    if (!resolvedVideoId) {
+      let probe: { videoId: string } | { uploadedBytes: number };
+      try {
+        probe = await this.probeUploadSession(
+          accessToken,
+          pendingData.uploadUri,
+          pendingData.videoSize
+        );
+      } catch (err) {
+        if (err instanceof RefreshToken || err instanceof BadBody) {
+          throw err;
+        }
+
+        // transient network error, the workflow will check again
+        return { status: 'pending', pendingData };
       }
 
-      // transient network error, the workflow will check again
-      return { status: 'pending', pendingData };
-    }
-
-    // the upload completed: the video exists, only the thumbnail or playlist may be left
-    if ('videoId' in probe) {
-      if (pendingData.thumbnail || pendingData.playlistId) {
+      if ('uploadedBytes' in probe) {
+        // bytes are still missing, finalizePost resumes from the exact offset
         return {
           status: 'ready',
-          pendingData: { ...pendingData, videoId: probe.videoId },
+          pendingData: { ...pendingData, uploadedBytes: probe.uploadedBytes },
         };
       }
 
+      resolvedVideoId = probe.videoId;
+    }
+
+    // Wait for YouTube transcoding to finish before setting custom Shorts thumbnail,
+    // otherwise YouTube saves only 16:9 maxresdefault and omits 9:16 shortsAspectRatio (sardefault.jpg).
+    if (pendingData.thumbnail && !pendingData.processingReady) {
+      const processingStartedAt = pendingData.processingStartedAt || Date.now();
+      if (Date.now() - processingStartedAt < 180_000) {
+        try {
+          const { client, youtube } = clientAndYoutube();
+          client.setCredentials({ access_token: accessToken });
+          const { data } = await youtube(client).videos.list({
+            part: ['processingDetails'],
+            id: [resolvedVideoId],
+          });
+          const procStatus =
+            data.items?.[0]?.processingDetails?.processingStatus;
+          if (!procStatus || procStatus === 'processing') {
+            return {
+              status: 'pending',
+              pendingData: {
+                ...pendingData,
+                videoId: resolvedVideoId,
+                processingStartedAt,
+              },
+            };
+          }
+        } catch (err) {
+          if (err instanceof RefreshToken) {
+            throw err;
+          }
+          // Transient Google API glitch: retry on next poll until the 3-min cap
+          return {
+            status: 'pending',
+            pendingData: {
+              ...pendingData,
+              videoId: resolvedVideoId,
+              processingStartedAt,
+            },
+          };
+        }
+      }
+    }
+
+    if (pendingData.thumbnail || pendingData.playlistId) {
       return {
-        status: 'completed',
-        postId: probe.videoId,
-        releaseURL: `https://www.youtube.com/watch?v=${probe.videoId}`,
+        status: 'ready',
+        pendingData: {
+          ...pendingData,
+          videoId: resolvedVideoId,
+          processingReady: true,
+        },
       };
     }
 
-    // bytes are still missing, finalizePost resumes from the exact offset
     return {
-      status: 'ready',
-      pendingData: { ...pendingData, uploadedBytes: probe.uploadedBytes },
+      status: 'completed',
+      postId: resolvedVideoId,
+      releaseURL: `https://www.youtube.com/watch?v=${resolvedVideoId}`,
     };
   }
 
@@ -723,6 +775,8 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       playlistId?: string;
       videoId?: string;
       postDbId?: string;
+      processingStartedAt?: number;
+      processingReady?: boolean;
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
@@ -835,18 +889,35 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       }
     }
 
+    // Hand back to checkPostStatus until YouTube finishes processing the Short
+    // so thumbnails.set populates 9:16 shortsAspectRatio (sardefault.jpg).
+    if (pendingData.thumbnail && !pendingData.processingReady) {
+      return {
+        status: 'pending',
+        pendingData: {
+          ...pendingData,
+          videoId,
+          processingStartedAt: pendingData.processingStartedAt || Date.now(),
+        },
+      };
+    }
+
     const releaseURL = `https://www.youtube.com/watch?v=${videoId}`;
 
     if (pendingData.thumbnail) {
       const { client, youtube } = clientAndYoutube();
       client.setCredentials({ access_token: accessToken });
       const youtubeClient = youtube(client);
+      const mimeType = pendingData.thumbnail.toLowerCase().endsWith('.png')
+        ? 'image/png'
+        : 'image/jpeg';
 
       try {
         await this.runInConcurrent(async () =>
           youtubeClient.thumbnails.set({
             videoId,
             media: {
+              mimeType,
               body: (
                 await this.getSsrfSafeAxios()({
                   url: pendingData.thumbnail,
