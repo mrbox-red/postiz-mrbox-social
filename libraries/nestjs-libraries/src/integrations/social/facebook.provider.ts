@@ -48,6 +48,10 @@ export const metaSelectedPageIds = async (
   }
 };
 
+// Editing the AI self-disclosure of a Page post only exists from v27.0
+const META_AI_DISCLOSURE_API_VERSION = 'v27.0';
+const AI_DISCLOSURE_TIMEOUT = 30_000;
+
 @Rules(
   "Facebook posts can be text only, or include photos or a video. If it's a story, it must have at least one attachment (photo or video), and each media is published as a separate story. Video posts (not stories) can carry an optional title."
 )
@@ -886,6 +890,31 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  private async markAsAiGenerated(postId: string, accessToken: string) {
+    try {
+      await this.fetch(
+        `https://graph.facebook.com/${META_AI_DISCLOSURE_API_VERSION}/${postId}?access_token=${accessToken}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            is_ai_generated: true,
+          }),
+          signal: AbortSignal.timeout(AI_DISCLOSURE_TIMEOUT),
+        },
+        'mark as AI generated'
+      );
+    } catch (err) {
+      console.warn('Facebook did not add the AI generated label to the post', {
+        postId,
+        facebook: (err as any)?.details?.[0]?.json,
+        message: (err as any)?.message,
+      });
+    }
+  }
+
   private async postNonStory(
     id: string,
     accessToken: string,
@@ -1036,6 +1065,10 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
 
       finalUrl = permalink_url;
       finalId = postId;
+
+      if (this.assetBoolean(firstPost?.settings?.made_with_ai)) {
+        await this.markAsAiGenerated(postId, accessToken);
+      }
     }
 
     return [

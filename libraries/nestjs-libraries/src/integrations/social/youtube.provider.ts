@@ -619,6 +619,9 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           status: {
             privacyStatus: settings.type,
             selfDeclaredMadeForKids: settings.selfDeclaredMadeForKids === 'yes',
+            ...(this.assetBoolean(settings.made_with_ai)
+              ? { containsSyntheticMedia: true }
+              : {}),
           },
         }),
       }
@@ -649,6 +652,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           // with the one they always had
           thumbnail:
             settings?.thumbnail?.path || firstPost?.media?.[0]?.thumbnail || '',
+          playlistId: settings?.playlist_id?.trim() || '',
           postDbId: firstPost.id,
         },
       },
@@ -663,6 +667,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       path: string;
       uploadedBytes: number;
       thumbnail: string;
+      playlistId?: string;
       videoId?: string;
       postDbId?: string;
     },
@@ -684,9 +689,9 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       return { status: 'pending', pendingData };
     }
 
-    // the upload completed: the video exists, only the thumbnail may be left
+    // the upload completed: the video exists, only the thumbnail or playlist may be left
     if ('videoId' in probe) {
-      if (pendingData.thumbnail) {
+      if (pendingData.thumbnail || pendingData.playlistId) {
         return {
           status: 'ready',
           pendingData: { ...pendingData, videoId: probe.videoId },
@@ -715,6 +720,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       path: string;
       uploadedBytes: number;
       thumbnail: string;
+      playlistId?: string;
       videoId?: string;
       postDbId?: string;
     },
@@ -865,6 +871,35 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           );
         }
         throw err;
+      }
+    }
+
+    if (pendingData.playlistId) {
+      const { client, youtube } = clientAndYoutube();
+      client.setCredentials({ access_token: accessToken });
+      const youtubeClient = youtube(client);
+
+      try {
+        await this.runInConcurrent(async () =>
+          youtubeClient.playlistItems.insert({
+            part: ['snippet'],
+            requestBody: {
+              snippet: {
+                playlistId: pendingData.playlistId,
+                resourceId: {
+                  kind: 'youtube#video',
+                  videoId,
+                },
+              },
+            },
+          })
+        );
+      } catch (err) {
+        console.warn('YouTube did not add the video to the playlist', {
+          videoId,
+          playlistId: pendingData.playlistId,
+          message: (err as any)?.message,
+        });
       }
     }
 
