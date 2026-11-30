@@ -1,6 +1,6 @@
 'use client';
 
-import { FC, ReactNode, useEffect, useMemo, useState } from 'react';
+import { FC, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   PostComment,
   withProvider,
@@ -17,6 +17,26 @@ import { Input } from '@gitroom/react/form/input';
 import { TiktokPreview } from '@gitroom/frontend/components/new-launch/providers/tiktok/tiktok.preview';
 import { TikTokMusicSelector } from '@gitroom/frontend/components/new-launch/providers/tiktok/tiktok.music';
 import { TikTokLocationSelector } from '@gitroom/frontend/components/new-launch/providers/tiktok/tiktok.location';
+import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
+
+// Wording that TikTok's Content Sharing Guidelines ("Required UX Implementation
+// in Your App") prescribe word for word. It is shown in English in every
+// language and must never go through the translations.
+const TIKTOK_TEXT = {
+  yourBrand: 'Your brand',
+  brandedContent: 'Branded content',
+  promotionalPhoto: "Your photo will be labeled as 'Promotional content'",
+  promotionalVideo: "Your video will be labeled as 'Promotional content'",
+  paidPhoto: "Your photo will be labeled as 'Paid partnership'",
+  paidVideo: "Your video will be labeled as 'Paid partnership'",
+  chooseOne:
+    'You need to indicate if your content promotes yourself, a third party, or both.',
+  brandedNotPrivate: 'Branded content visibility cannot be set to private.',
+  byPosting: "By posting, you agree to TikTok's",
+  brandedContentPolicy: 'Branded Content Policy',
+  and: 'and',
+  musicUsageConfirmation: 'Music Usage Confirmation',
+};
 
 // Latest creator info from TikTok (creator_info/query). The Content Sharing
 // Guidelines require the post screen to be rendered from it on every open.
@@ -78,10 +98,150 @@ const Lock: FC<{ locked: boolean; children: ReactNode }> = ({
 
 const hidden = 'invisible h-0 overflow-hidden';
 
+// On / off switch (the guidelines ask for a toggle, off by default).
+const Toggle: FC<{
+  checked: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+}> = ({ checked, label, onChange }) => (
+  <div className="flex items-center gap-[12px]">
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={clsx(
+        'relative shrink-0 w-[44px] h-[24px] rounded-full transition-colors outline-none border',
+        checked
+          ? 'bg-[#612BD3] border-[#612BD3]'
+          : 'bg-newTableBorder border-newTableBorder'
+      )}
+    >
+      <span
+        className={clsx(
+          'absolute top-[1px] start-[1px] w-[20px] h-[20px] rounded-full bg-white transition-transform',
+          checked && 'translate-x-[20px] rtl:-translate-x-[20px]'
+        )}
+      />
+    </button>
+    <div className="cursor-pointer" onClick={() => onChange(!checked)}>
+      {label}
+    </div>
+  </div>
+);
+
+// Dropdown with no preselected value. A native <select> cannot show a message
+// when the pointer is over a disabled option, and the guidelines require one on
+// "only me" while branded content is selected.
+const Dropdown: FC<{
+  label: string;
+  placeholder: string;
+  value?: string;
+  error?: string;
+  options: Array<{
+    value: string;
+    label: string;
+    disabled?: boolean;
+    hint?: string;
+  }>;
+  onChange: (value: string) => void;
+}> = ({ label, placeholder, value, error, options, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [hint, setHint] = useState<string | undefined>();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) {
+      setHint(undefined);
+      return;
+    }
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  const selected = options.find((p) => p.value === value);
+  return (
+    <div className="flex flex-col gap-[6px]" ref={ref}>
+      <div className="text-[14px]">{label}</div>
+      <div className="relative">
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="w-full h-[42px] bg-newBgColorInner px-[16px] outline-none border-newTableBorder border rounded-[8px] text-[14px] flex items-center justify-between text-start"
+        >
+          <span className={clsx(!selected && 'opacity-60')}>
+            {selected ? selected.label : placeholder}
+          </span>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <path
+              d="M2 4l4 4 4-4"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+        {open && (
+          <div
+            role="listbox"
+            className="absolute z-[50] top-[100%] mt-[4px] start-0 end-0 bg-newBgColorInner border border-newTableBorder rounded-[8px] py-[4px] text-[14px] shadow-lg"
+          >
+            {options.map((item) => (
+              <div
+                key={item.value}
+                role="option"
+                aria-selected={item.value === value}
+                aria-disabled={!!item.disabled}
+                onMouseEnter={() =>
+                  setHint(item.disabled ? item.hint : undefined)
+                }
+                onMouseLeave={() => setHint(undefined)}
+                onClick={() => {
+                  if (item.disabled) {
+                    return;
+                  }
+                  onChange(item.value);
+                  setOpen(false);
+                }}
+                className={clsx(
+                  'px-[16px] h-[36px] flex items-center',
+                  item.disabled
+                    ? 'opacity-40 cursor-not-allowed'
+                    : 'cursor-pointer hover:bg-tableBorder',
+                  item.value === value && 'font-[600]'
+                )}
+              >
+                {item.label}
+              </div>
+            ))}
+            {!!hint && (
+              <div
+                role="tooltip"
+                className="mx-[8px] my-[4px] p-[10px] rounded-[8px] bg-tableBorder text-[13px] text-balance"
+              >
+                {hint}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="text-red-400 text-[12px]">{error || <>&nbsp;</>}</div>
+    </div>
+  );
+};
+
 const TikTokSettings: FC<{
   values?: any;
 }> = (props) => {
-  const { watch, register, setValue } = useSettings();
+  const { watch, register, setValue, formState } = useSettings();
+  const setPublishBlocked = useLaunchStore((state) => state.setPublishBlocked);
   const { value, integration } = useIntegration();
   const customFunc = useCustomProviderFunction();
   const t = useT();
@@ -253,6 +413,24 @@ const TikTokSettings: FC<{
     }
   }, [disclose, brand_organic_toggle, brand_content_toggle]);
 
+  // --- disclosure on with nothing selected: publishing is not allowed ---
+  const disclosureIncomplete =
+    !isUploadMode &&
+    !!disclose &&
+    !brand_organic_toggle &&
+    !brand_content_toggle;
+  const integrationId = integration?.id;
+  useEffect(() => {
+    if (!integrationId) {
+      return;
+    }
+    setPublishBlocked(
+      integrationId,
+      disclosureIncomplete ? TIKTOK_TEXT.chooseOne : ''
+    );
+    return () => setPublishBlocked(integrationId, '');
+  }, [integrationId, disclosureIncomplete]);
+
   const tiktokRestrictionNotice = useMemo(() => {
     if (!hasMedia || !isVideo) return null;
     if (!isUploadMode) {
@@ -302,24 +480,12 @@ const TikTokSettings: FC<{
 
   const commercialLabel = brand_content_toggle
     ? isPhoto
-      ? t(
-          'tiktok_label_paid_photo',
-          "Your photo will be labeled as 'Paid partnership'"
-        )
-      : t(
-          'tiktok_label_paid_video',
-          "Your video will be labeled as 'Paid partnership'"
-        )
+      ? TIKTOK_TEXT.paidPhoto
+      : TIKTOK_TEXT.paidVideo
     : brand_organic_toggle
     ? isPhoto
-      ? t(
-          'tiktok_label_promotional_photo',
-          "Your photo will be labeled as 'Promotional content'"
-        )
-      : t(
-          'tiktok_label_promotional_video',
-          "Your video will be labeled as 'Promotional content'"
-        )
+      ? TIKTOK_TEXT.promotionalPhoto
+      : TIKTOK_TEXT.promotionalVideo
     : '';
 
   return (
@@ -349,28 +515,26 @@ const TikTokSettings: FC<{
       )}
       {isTitle && <Input label="Title" {...register('title')} maxLength={89} />}
       <div className={directPostOnly}>
-        <Select
+        <Dropdown
           label={t('label_who_can_see_this_post', 'Who can see this post?')}
-          disabled={isUploadMode}
-          {...register('privacy_level')}
-        >
-          <option value="">{t('select', 'Select')}</option>
-          {privacyLevel.map((item) => (
-            <option
-              key={item.value}
-              value={item.value}
-              disabled={item.value === 'SELF_ONLY' && !!brand_content_toggle}
-            >
-              {item.label}
-            </option>
-          ))}
-        </Select>
+          placeholder={t('select', 'Select')}
+          value={privacy_level}
+          error={formState.errors?.privacy_level?.message as string}
+          options={privacyLevel.map((item) => ({
+            ...item,
+            disabled: item.value === 'SELF_ONLY' && !!brand_content_toggle,
+            hint: TIKTOK_TEXT.brandedNotPrivate,
+          }))}
+          onChange={(value) =>
+            setValue('privacy_level', value, {
+              shouldValidate: true,
+              shouldDirty: true,
+            })
+          }
+        />
         {!!brand_content_toggle && (
           <div className="text-[13px] -mt-[14px] mb-[14px]">
-            {t(
-              'tiktok_branded_cannot_be_private',
-              'Branded content visibility cannot be set to private.'
-            )}
+            {TIKTOK_TEXT.brandedNotPrivate}
           </div>
         )}
       </div>
@@ -507,12 +671,15 @@ const TikTokSettings: FC<{
         </div>
         <hr className="my-[15px] mb-[25px] border-tableBorder" />
         <div className="flex flex-col gap-[20px]">
-          <Checkbox
-            variant="hollow"
+          <Toggle
+            checked={!!disclose}
             label={t('label_disclose_video_content', 'Disclose Video Content')}
-            {...register('disclose', {
-              value: false,
-            })}
+            onChange={(checked) =>
+              setValue('disclose', checked, {
+                shouldValidate: true,
+                shouldDirty: true,
+              })
+            }
           />
           <div className="text-[14px] text-balance">
             {t(
@@ -524,7 +691,7 @@ const TikTokSettings: FC<{
         <div className={clsx(!disclose && hidden, 'mt-[20px]')}>
           <Checkbox
             variant="hollow"
-            label={t('label_your_brand', 'Your brand')}
+            label={TIKTOK_TEXT.yourBrand}
             {...register('brand_organic_toggle', {
               value: false,
             })}
@@ -537,7 +704,7 @@ const TikTokSettings: FC<{
           </div>
           <Checkbox
             variant="hollow"
-            label={t('label_branded_content', 'Branded content')}
+            label={TIKTOK_TEXT.brandedContent}
             {...register('brand_content_toggle', {
               value: false,
             })}
@@ -560,16 +727,13 @@ const TikTokSettings: FC<{
               </Notice>
             ) : (
               <Notice className="mt-[10px] text-red-500">
-                {t(
-                  'tiktok_disclosure_choose_one',
-                  'You need to indicate if your content promotes yourself, a third party, or both.'
-                )}
+                {TIKTOK_TEXT.chooseOne}
               </Notice>
             ))}
         </div>
         <hr className="my-[20px] border-tableBorder" />
         <div className="text-[14px] text-balance">
-          {t('by_posting_you_agree_to_tiktoks', "By posting, you agree to TikTok's")}{' '}
+          {TIKTOK_TEXT.byPosting}{' '}
           {!!brand_content_toggle && (
             <>
               <a
@@ -577,9 +741,9 @@ const TikTokSettings: FC<{
                 className="text-[#B69DEC] hover:underline"
                 href="https://www.tiktok.com/legal/page/global/bc-policy/en"
               >
-                {t('branded_content_policy', 'Branded Content Policy')}
+                {TIKTOK_TEXT.brandedContentPolicy}
               </a>{' '}
-              {t('and', 'and')}{' '}
+              {TIKTOK_TEXT.and}{' '}
             </>
           )}
           <a
@@ -587,7 +751,7 @@ const TikTokSettings: FC<{
             className="text-[#B69DEC] hover:underline"
             href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
           >
-            {t('music_usage_confirmation', 'Music Usage Confirmation')}
+            {TIKTOK_TEXT.musicUsageConfirmation}
           </a>
           .
         </div>

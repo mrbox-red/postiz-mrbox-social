@@ -138,6 +138,11 @@ interface StoreState {
   setChars: (id: string, chars: number) => void;
   chars: Record<string, number>;
   setComments: (comments: boolean | 'no-media') => void;
+  // channel id -> reason the channel does not allow publishing right now.
+  // While a selected channel is listed here the publish buttons are disabled
+  // and show the reason on hover (drafts can still be saved).
+  publishBlocked: Record<string, string>;
+  setPublishBlocked: (integrationId: string, reason?: string) => void;
 }
 
 const initialState = {
@@ -162,6 +167,7 @@ const initialState = {
   global: [] as Values[],
   internal: [] as Internal[],
   chars: {},
+  publishBlocked: {} as Record<string, string>,
 };
 
 export const useLaunchStore = create<StoreState>()((set) => ({
@@ -521,6 +527,19 @@ export const useLaunchStore = create<StoreState>()((set) => ({
       ...state,
       ...initialState,
     })),
+  setPublishBlocked: (integrationId: string, reason?: string) =>
+    set((state) => {
+      if ((state.publishBlocked[integrationId] || '') === (reason || '')) {
+        return state;
+      }
+      const publishBlocked = { ...state.publishBlocked };
+      if (reason) {
+        publishBlocked[integrationId] = reason;
+      } else {
+        delete publishBlocked[integrationId];
+      }
+      return { publishBlocked };
+    }),
   setAllIntegrations: (integrations: Integrations[]) =>
     set((state) => ({
       integrations: integrations,

@@ -109,8 +109,10 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     setHide,
     channelDates,
     setChannelDate,
+    publishBlocked,
   } = useLaunchStore(
     useShallow((state) => ({
+      publishBlocked: state.publishBlocked,
       hide: state.hide,
       setHide: state.setHide,
       date: state.date,
@@ -129,6 +131,13 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       activateExitButton: state.activateExitButton,
     }))
   );
+  // a selected channel can forbid publishing (e.g. TikTok commercial content
+  // disclosure turned on with nothing selected): the publish buttons are
+  // disabled and show the reason on hover. Saving a draft stays possible.
+  const publishBlockedReason =
+    selectedIntegrations
+      .map((p) => publishBlocked[p.integration.id])
+      .find((p) => !!p) || '';
   // the other channels of an existing post show and move only their own date
   const channelDate = channelDates[current];
   const pickerDate = channelDate || date;
@@ -843,14 +852,18 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         {
           label: scheduleLabel,
           variant: 'primary',
-          onClick: schedule('schedule'),
+          onClick: publishBlockedReason
+            ? () => toaster.show(publishBlockedReason, 'warning')
+            : schedule('schedule'),
         },
         ...(!dummy
           ? [
               {
                 label: t('post_now', 'Post Now'),
                 variant: 'secondary' as const,
-                onClick: schedule('now'),
+                onClick: publishBlockedReason
+                  ? () => toaster.show(publishBlockedReason, 'warning')
+                  : schedule('now'),
               },
             ]
           : []),
@@ -1171,13 +1184,35 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               </button>
             )}
             {!addEditSets && (
-              <div ref={postNowRef} className="group cursor-pointer relative">
+              <div
+                ref={postNowRef}
+                className={clsx(
+                  'group relative',
+                  publishBlockedReason ? 'cursor-not-allowed' : 'cursor-pointer'
+                )}
+              >
+                {!!publishBlockedReason && (
+                  <div
+                    role="tooltip"
+                    className="hidden group-hover:block absolute z-[300] bottom-[100%] end-0 mb-[8px] w-[320px] p-[12px] rounded-[8px] bg-newBgColorInner border border-newTableBorder text-[13px] text-textColor text-balance shadow-lg"
+                  >
+                    {publishBlockedReason}
+                  </div>
+                )}
                 <button
                   disabled={
-                    selectedIntegrations.length === 0 || loading || locked
+                    selectedIntegrations.length === 0 ||
+                    loading ||
+                    locked ||
+                    !!publishBlockedReason
                   }
                   onClick={schedule('schedule')}
-                  className="text-white relative min-w-[180px] btnSub disabled:cursor-not-allowed disabled:opacity-80 outline-none gap-[8px] flex justify-center items-center h-[44px] rounded-[8px] bg-[#612BD3] ps-[20px] pe-[16px]"
+                  className={clsx(
+                    'text-white relative min-w-[180px] btnSub disabled:cursor-not-allowed outline-none gap-[8px] flex justify-center items-center h-[44px] rounded-[8px] bg-[#612BD3] ps-[20px] pe-[16px]',
+                    publishBlockedReason
+                      ? 'disabled:opacity-40'
+                      : 'disabled:opacity-80'
+                  )}
                 >
                   {loading && (
                     <div className="absolute left-[50%] top-[50%] -translate-y-[50%] -translate-x-[50%]">
@@ -1212,7 +1247,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                   )}
                 </button>
 
-                {!dummy && (
+                {!dummy && !publishBlockedReason && (
                   <button
                     onClick={schedule('now')}
                     disabled={

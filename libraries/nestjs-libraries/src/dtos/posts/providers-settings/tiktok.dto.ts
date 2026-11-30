@@ -75,7 +75,8 @@ export class TikTokDisclosureConstraint implements ValidatorConstraintInterface 
   }
 
   defaultMessage() {
-    return 'Devi indicare se il contenuto promuove te stesso, una terza parte o entrambi.';
+    // wording prescribed by TikTok's Content Sharing Guidelines, never translated
+    return 'You need to indicate if your content promotes yourself, a third party, or both.';
   }
 }
 
@@ -90,7 +91,8 @@ export class TikTokBrandedPrivacyConstraint
   }
 
   defaultMessage() {
-    return 'Un contenuto sponsorizzato non può avere visibilità privata.';
+    // wording prescribed by TikTok's Content Sharing Guidelines, never translated
+    return 'Branded content visibility cannot be set to private.';
   }
 }
 
