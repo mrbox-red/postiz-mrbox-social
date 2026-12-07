@@ -566,7 +566,13 @@ const TikTokSettings: FC<{
           }
         />
         {!!brand_content_toggle && (
-          <div className="text-[13px] -mt-[14px] mb-[14px]">
+          <div
+            className={clsx(
+              'text-[13px] mb-[14px]',
+              // the line above holds the validation message when there is one
+              formState.errors?.privacy_level ? 'mt-[2px]' : '-mt-[14px]'
+            )}
+          >
             {TIKTOK_TEXT.brandedNotPrivate}
           </div>
         )}
