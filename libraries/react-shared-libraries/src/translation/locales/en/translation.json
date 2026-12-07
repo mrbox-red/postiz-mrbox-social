@@ -914,5 +914,14 @@
   "members": "Members",
   "tiktok_video_title_hint": "The text of your post is the title of the video on TikTok. You can edit it in the post text.",
   "tiktok_video_title_empty": "Write the text of the post",
-  "tiktok_privacy_required": "Select who can see this post"
+  "tiktok_privacy_required": "Select who can see this post",
+  "tiktok_processing_notice": "After publishing, it may take a few minutes for your content to be processed and become visible on your TikTok profile.",
+  "tiktok_interactions_disabled_by_account": "Greyed out options are turned off in the settings of this TikTok account.",
+  "tiktok_interactions": "Allow users to",
+  "label_who_can_see_this_post": "Who can see this post?",
+  "tiktok_upload_inbox_notice": "After sending, you will find a notification about your post in your TikTok inbox (not in the content studio).",
+  "tiktok_restriction_upload_video_inbox": "Upload without posting: the video is sent to your TikTok inbox. Open the notification in the TikTok app to edit the caption and publish it.",
+  "tiktok_video_too_long": "This video is longer than the maximum duration this TikTok account can post",
+  "tiktok_cannot_post_now": "This TikTok account cannot publish new posts right now. Please try again later.",
+  "tiktok_posting_as": "Posting to TikTok account:"
 }
