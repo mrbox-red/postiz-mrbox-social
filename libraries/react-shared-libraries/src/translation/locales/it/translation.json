@@ -927,5 +927,8 @@
   "enter_subaccount": "Entra",
   "rename": "Rinomina",
   "archive": "Archivia",
-  "members": "Membri"
+  "members": "Membri",
+  "tiktok_video_title_hint": "Il testo del post è il titolo del video su TikTok. Puoi modificarlo nel testo del post.",
+  "tiktok_video_title_empty": "Scrivi il testo del post",
+  "tiktok_privacy_required": "Scegli chi può vedere questo post"
 }

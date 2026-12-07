@@ -911,5 +911,8 @@
   "enter_subaccount": "Enter",
   "rename": "Rename",
   "archive": "Archive",
-  "members": "Members"
+  "members": "Members",
+  "tiktok_video_title_hint": "The text of your post is the title of the video on TikTok. You can edit it in the post text.",
+  "tiktok_video_title_empty": "Write the text of the post",
+  "tiktok_privacy_required": "Select who can see this post"
 }

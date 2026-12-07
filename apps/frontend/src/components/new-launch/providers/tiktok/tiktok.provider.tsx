@@ -96,6 +96,9 @@ const Lock: FC<{ locked: boolean; children: ReactNode }> = ({
   </div>
 );
 
+// message set by TikTokDto when no privacy is chosen: shown in the language of the page
+const PRIVACY_REQUIRED = 'Scegli chi può vedere questo post';
+
 const hidden = 'invisible h-0 overflow-hidden';
 
 // On / off switch (the guidelines ask for a toggle, off by default).
@@ -258,6 +261,14 @@ const TikTokSettings: FC<{
   const isVideo = hasMedia && !isTitle;
   const isPhoto = hasMedia && !!isTitle;
   const videoPath = isVideo ? value?.[0]?.image?.[0]?.path : undefined;
+  const videoTitle = (value?.[0]?.content || '')
+    .replace(/<\/p>\s*<p>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .trim();
 
   const disclose = watch('disclose');
   const autoAddMusic = watch('autoAddMusic');
@@ -433,11 +444,9 @@ const TikTokSettings: FC<{
 
   const tiktokRestrictionNotice = useMemo(() => {
     if (!hasMedia || !isVideo) return null;
+    // direct post: the title box below says where the title comes from
     if (!isUploadMode) {
-      return t(
-        'tiktok_restriction_direct_video',
-        'TikTok restriction: For direct post with video, your post content is used as the title. A separate title field is not available.'
-      );
+      return null;
     }
     return t(
       'tiktok_restriction_upload_video_inbox',
@@ -514,12 +523,36 @@ const TikTokSettings: FC<{
         <Notice className="mb-[18px]">{tiktokRestrictionNotice}</Notice>
       )}
       {isTitle && <Input label="Title" {...register('title')} maxLength={89} />}
+      {/* For a video TikTok has no separate title: the text of the post is the
+          title. Shown here under its own label, as the guidelines list it. */}
+      {isVideo && !isUploadMode && (
+        <div className="mb-[18px]">
+          <div className="text-[14px] mb-[6px]">Title</div>
+          <div className="min-h-[42px] px-[14px] py-[10px] rounded-[8px] border border-newTableBorder text-[14px] whitespace-pre-wrap break-words">
+            {videoTitle || (
+              <span className="opacity-50">
+                {t('tiktok_video_title_empty', 'Write the text of the post')}
+              </span>
+            )}
+          </div>
+          <div className="text-[13px] mt-[6px]">
+            {t(
+              'tiktok_video_title_hint',
+              'The text of your post is the title of the video on TikTok. You can edit it in the post text.'
+            )}
+          </div>
+        </div>
+      )}
       <div className={directPostOnly}>
         <Dropdown
           label={t('label_who_can_see_this_post', 'Who can see this post?')}
           placeholder={t('select', 'Select')}
           value={privacy_level}
-          error={formState.errors?.privacy_level?.message as string}
+          error={
+            formState.errors?.privacy_level?.message === PRIVACY_REQUIRED
+              ? t('tiktok_privacy_required', 'Select who can see this post')
+              : (formState.errors?.privacy_level?.message as string)
+          }
           options={privacyLevel.map((item) => ({
             ...item,
             disabled: item.value === 'SELF_ONLY' && !!brand_content_toggle,
